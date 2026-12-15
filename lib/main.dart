@@ -459,7 +459,9 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
     const ua = 'com.kiriko.rota';
     if (_depo.cevrimdisi) {
       // Telefondaki paketler: önce genel görünüm, üstüne ayrıntılı paketler
-      final idler = _depo.saglayicilar.keys.toList()..sort((a, b) => (a.contains('genel') ? 0 : 1).compareTo(b.contains('genel') ? 0 : 1));
+      // Ayrıntılı paket Türkiye'nin tamamını kapsıyor: varsa genel paketi ayrıca çizme (çift iş, yavaşlık)
+      var idler = _depo.saglayicilar.keys.toList();
+      if (idler.any((i) => !i.contains('genel'))) idler = idler.where((i) => !i.contains('genel')).toList();
       return [
         for (final id in idler)
           VectorTileLayer(

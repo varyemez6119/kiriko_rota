@@ -28,6 +28,13 @@ adb emu geo fix 28.9784 41.0082
 sleep 10
 adb exec-out screencap -p > ekran/2-cevrimdisi.png
 
+# 2b) Yakınlaştır: çift dokunuş = 1 zoom (16 -> 17 -> 18 -> 19)
+for z in 17 18 19; do
+  adb shell input tap 540 1000; sleep 0.15; adb shell input tap 540 1000
+  sleep 12
+  adb exec-out screencap -p > ekran/4-zoom$z.png
+done
+
 # 3) Yatay ekran
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1
