@@ -23,7 +23,7 @@ jobs:
           cache: true
       - name: Platform klasörlerini oluştur
         run: |
-          flutter create --platforms=android --org com.kiriko --project-name kiriko_rota .
+          flutter create --platforms=android,ios --org com.kiriko --project-name kiriko_rota .
           bash tool/platform_setup.sh
           flutter pub get
           dart run flutter_launcher_icons
@@ -51,7 +51,7 @@ jobs:
           cache: true
       - name: Platform klasörlerini oluştur
         run: |
-          flutter create --platforms=ios --org com.kiriko --project-name kiriko_rota .
+          flutter create --platforms=android,ios --org com.kiriko --project-name kiriko_rota .
           bash tool/platform_setup.sh
           flutter pub get
           dart run flutter_launcher_icons
@@ -89,7 +89,7 @@ jobs:
           cache: true
       - name: Platform klasörlerini oluştur
         run: |
-          flutter create --platforms=android --org com.kiriko --project-name kiriko_rota .
+          flutter create --platforms=android,ios --org com.kiriko --project-name kiriko_rota .
           bash tool/platform_setup.sh
           flutter pub get
           dart run flutter_launcher_icons
