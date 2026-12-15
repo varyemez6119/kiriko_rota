@@ -141,7 +141,7 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
         for (final id in idler)
           VectorTileLayer(
             key: ValueKey('pm-$id'),
-            theme: ProtomapsThemes.light(),
+            theme: ProtomapsThemes.lightV4(),
             tileProviders: TileProviders({'protomaps': _depo.saglayicilar[id]!}),
           ),
         if (_mod == Mod.deniz)

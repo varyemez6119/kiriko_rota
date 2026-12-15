@@ -17,10 +17,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: pmtiles aracını kur
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          url=$(curl -s https://api.github.com/repos/protomaps/go-pmtiles/releases/latest \
-            | jq -r '.assets[] | select(.name | test("Linux_x86_64")) | .browser_download_url')
-          curl -sL "$url" | tar xz pmtiles
+          gh release download -R protomaps/go-pmtiles --pattern '*Linux_x86_64.tar.gz' -O pmtiles.tgz
+          tar xzf pmtiles.tgz pmtiles
           ./pmtiles version
       - name: En yeni Protomaps derlemesini bul
         run: |
