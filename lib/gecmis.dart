@@ -32,9 +32,10 @@ IconData modIkon(String m) => switch (m) {
     };
 
 class GecmisSayfasi extends StatefulWidget {
-  const GecmisSayfasi({super.key, required this.kaydedici, required this.depo});
+  const GecmisSayfasi({super.key, required this.kaydedici, required this.depo, required this.onTakip});
   final Kaydedici kaydedici;
   final HaritaDeposu depo;
+  final void Function(List<LatLng> rota, String ad) onTakip;
 
   @override
   State<GecmisSayfasi> createState() => _GecmisSayfasiState();
@@ -97,7 +98,7 @@ class _GecmisSayfasiState extends State<GecmisSayfasi> {
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () async {
                         await Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => GeziDetay(gezi: g, kaydedici: widget.kaydedici, depo: widget.depo),
+                          builder: (_) => GeziDetay(gezi: g, kaydedici: widget.kaydedici, depo: widget.depo, onTakip: widget.onTakip),
                         ));
                         _yenile();
                       },
@@ -113,10 +114,11 @@ class _GecmisSayfasiState extends State<GecmisSayfasi> {
 }
 
 class GeziDetay extends StatefulWidget {
-  const GeziDetay({super.key, required this.gezi, required this.kaydedici, required this.depo});
+  const GeziDetay({super.key, required this.gezi, required this.kaydedici, required this.depo, required this.onTakip});
   final Gezi gezi;
   final Kaydedici kaydedici;
   final HaritaDeposu depo;
+  final void Function(List<LatLng> rota, String ad) onTakip;
 
   @override
   State<GeziDetay> createState() => _GeziDetayState();
@@ -244,6 +246,35 @@ class _GeziDetayState extends State<GeziDetay> {
                         ],
                       ),
               ),
+              if (n.length >= 2)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+                  child: Row(children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(minimumSize: const Size(0, 52), backgroundColor: Colors.green.shade700),
+                        icon: const Icon(Icons.u_turn_left),
+                        label: const Text('Geri dön (başlangıca)'),
+                        onPressed: () {
+                          widget.onTakip(n.reversed.map((e) => e.konum).toList(), 'Gezinin başlangıcı');
+                          Navigator.of(context).popUntil((r) => r.isFirst);
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 52)),
+                        icon: const Icon(Icons.route),
+                        label: const Text('Aynı rotayı izle'),
+                        onPressed: () {
+                          widget.onTakip(n.map((e) => e.konum).toList(), 'Gezinin bitişi');
+                          Navigator.of(context).popUntil((r) => r.isFirst);
+                        },
+                      ),
+                    ),
+                  ]),
+                ),
               Container(
                 color: const Color(0xFF15181B),
                 padding: const EdgeInsets.fromLTRB(12, 14, 12, 24),

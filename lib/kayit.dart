@@ -48,8 +48,12 @@ class Kaydedici extends ChangeNotifier {
     final klasor = await getDatabasesPath();
     _db = await openDatabase(
       yol.join(klasor, 'kiriko_rota.db'),
-      version: 1,
+      version: 2,
+      onUpgrade: (db, eski, yeni) async {
+        if (eski < 2) await _isaretTablosu(db);
+      },
       onCreate: (db, _) async {
+        await _isaretTablosu(db);
         await db.execute('CREATE TABLE geziler(id INTEGER PRIMARY KEY AUTOINCREMENT, baslangic INTEGER NOT NULL, '
             'bitis INTEGER, mod TEXT NOT NULL, mesafe REAL DEFAULT 0, sure INTEGER DEFAULT 0, maxhiz REAL DEFAULT 0, tirmanis REAL DEFAULT 0)');
         await db.execute('CREATE TABLE noktalar(gezi_id INTEGER NOT NULL, t INTEGER NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, '
@@ -70,6 +74,17 @@ class Kaydedici extends ChangeNotifier {
       }
     }
   }
+
+  static Future<void> _isaretTablosu(Database db) => db.execute(
+      'CREATE TABLE IF NOT EXISTS isaretler(id INTEGER PRIMARY KEY AUTOINCREMENT, ad TEXT NOT NULL, tur TEXT NOT NULL, '
+      'lat REAL NOT NULL, lon REAL NOT NULL, zaman INTEGER NOT NULL)');
+
+  Future<List<Map<String, Object?>>> isaretler() async => _db == null ? [] : _db!.query('isaretler', orderBy: 'zaman DESC');
+
+  Future<int> isaretEkle(String ad, String tur, double lat, double lon) => _db!.insert('isaretler',
+      {'ad': ad, 'tur': tur, 'lat': lat, 'lon': lon, 'zaman': DateTime.now().millisecondsSinceEpoch});
+
+  Future<void> isaretSil(int id) async => _db?.delete('isaretler', where: 'id = ?', whereArgs: [id]);
 
   Future<void> baslat(String mod) async {
     if (kayitta || _db == null) return;

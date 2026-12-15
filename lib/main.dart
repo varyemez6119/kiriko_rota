@@ -8,6 +8,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_compass/flutter_compass.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:latlong2/latlong.dart' hide Path;
 import 'package:vector_map_tiles/vector_map_tiles.dart';
 import 'package:vector_map_tiles_pmtiles/vector_map_tiles_pmtiles.dart';
@@ -15,6 +17,7 @@ import 'package:vector_map_tiles_pmtiles/vector_map_tiles_pmtiles.dart';
 import 'gecmis.dart';
 import 'haritalar.dart';
 import 'kayit.dart';
+import 'navigasyon.dart';
 
 void main() => runApp(const KirikoRotaApp());
 
@@ -76,6 +79,7 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
   Mod _mod = Mod.orman;
   final _depo = HaritaDeposu();
   final _kaydedici = Kaydedici();
+  late final Gezgin _gezgin = Gezgin(_kaydedici);
   Timer? _saat;
 
   @override
@@ -85,7 +89,8 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
     _depo.addListener(_yenile);
     _depo.baslat();
     _kaydedici.addListener(_yenile);
-    _kaydedici.ac();
+    _kaydedici.ac().then((_) => _gezgin.yukle());
+    _gezgin.addListener(_yenile);
     _pusulaAbone = FlutterCompass.events?.listen((e) {
       if (e.heading != null) setState(() => _yon = e.heading);
     });
@@ -149,6 +154,8 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
 
   void _konumGeldi(Position p) {
     _kaydedici.nokta(p);
+    final olay = _gezgin.konum(p);
+    if (olay != null) _navUyari(olay);
     setState(() {
       _konum = p;
       _durum = null;
@@ -161,6 +168,7 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
 
   Future<void> _kayitDugmesi() async {
     if (!_kaydedici.kayitta) {
+      await _izinleriSor();
       await _kaydedici.baslat(_mod.name);
       _akisiBaslat();
       _saat = Timer.periodic(const Duration(seconds: 1), (_) => _yenile());
@@ -191,6 +199,199 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
     }
   }
 
+  void _navUyari(NavOlay olay) {
+    HapticFeedback.vibrate();
+    Future.delayed(const Duration(milliseconds: 400), HapticFeedback.vibrate);
+    final metin = switch (olay) {
+      NavOlay.vardin => '${_gezgin.hedefAd}: vardın!',
+      NavOlay.saptin => 'Rotadan çıktın! Yeşil çizgiye dön.',
+    };
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(metin, style: const TextStyle(fontSize: 17)),
+      backgroundColor: olay == NavOlay.vardin ? Colors.green.shade800 : Colors.red.shade800,
+      duration: const Duration(seconds: 6),
+    ));
+  }
+
+  /// İlk kayıtta: bildirim izni ve Samsung pil kısıtlamasından muafiyet.
+  Future<void> _izinleriSor() async {
+    if (!Platform.isAndroid) return;
+    await Permission.notification.request();
+    if (await Permission.ignoreBatteryOptimizations.isGranted) return;
+    if (!mounted) return;
+    final tamam = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Ekran kapalıyken kayıt'),
+        content: const Text(
+            'Samsung, pil tasarrufu için arka planda çalışan uygulamaları uyutabilir. Kayıt kesilmesin diye '
+            'bir sonraki ekranda Kiriko Rota\'nın pil kısıtlamasını kaldırmana izin ver.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Şimdi değil')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Tamam')),
+        ],
+      ),
+    );
+    if (tamam == true) await Permission.ignoreBatteryOptimizations.request();
+  }
+
+  Future<void> _smsGonder() async {
+    final p = _konum;
+    if (p == null) return;
+    final lat = p.latitude.toStringAsFixed(5), lon = p.longitude.toStringAsFixed(5);
+    final simdi = DateTime.now();
+    final metin = 'Kiriko Rota konumum: $lat, $lon (±${p.accuracy.toStringAsFixed(0)} m, '
+        'saat ${simdi.hour.toString().padLeft(2, '0')}:${simdi.minute.toString().padLeft(2, '0')}). '
+        'Harita: https://maps.google.com/?q=$lat,$lon';
+    final ok = await launchUrl(Uri(scheme: 'sms', path: '', query: 'body=${Uri.encodeComponent(metin)}'));
+    if (!ok && mounted) {
+      await Clipboard.setData(ClipboardData(text: metin));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('SMS açılamadı; mesaj panoya kopyalandı.')));
+    }
+  }
+
+  Future<void> _isaretDiyalogu(LatLng yer) async {
+    final ad = TextEditingController();
+    var tur = 'arac';
+    final kaydet = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, ayarla) => AlertDialog(
+          title: const Text('Buraya işaret koy'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final e in isaretTurleri.entries)
+                ChoiceChip(
+                  avatar: Icon(e.value.$2, size: 18),
+                  label: Text(e.value.$1),
+                  selected: tur == e.key,
+                  onSelected: (_) => ayarla(() => tur = e.key),
+                ),
+            ]),
+            const SizedBox(height: 12),
+            TextField(controller: ad, decoration: const InputDecoration(labelText: 'Ad (isteğe bağlı)')),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Vazgeç')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Kaydet')),
+          ],
+        ),
+      ),
+    );
+    if (kaydet == true) {
+      final isim = ad.text.trim().isEmpty ? isaretTurleri[tur]!.$1 : ad.text.trim();
+      await _gezgin.ekle(isim, tur, yer);
+    }
+  }
+
+  void _isaretSecildi(Isaret i) {
+    final p = _konum;
+    final uzaklik = p == null ? null : Geolocator.distanceBetween(p.latitude, p.longitude, i.konum.latitude, i.konum.longitude);
+    showModalBottomSheet(
+      context: context,
+      builder: (c) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              Icon(isaretIkon(i.tur), size: 32),
+              const SizedBox(width: 12),
+              Expanded(child: Text(i.ad, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700))),
+              if (uzaklik != null) Text(mesafeYazi(uzaklik), style: const TextStyle(fontSize: 18)),
+            ]),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 56)),
+              icon: const Icon(Icons.navigation),
+              label: const Text('Buraya götür', style: TextStyle(fontSize: 18)),
+              onPressed: () {
+                Navigator.pop(c);
+                _gezgin.hedefle(i.konum, i.ad);
+                _konumumaGit();
+              },
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 52)),
+              icon: const Icon(Icons.delete_outline),
+              label: const Text('İşareti sil'),
+              onPressed: () {
+                Navigator.pop(c);
+                _gezgin.sil(i);
+              },
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  void _yerMenusu() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (c) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            FilledButton.icon(
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 56)),
+              icon: const Icon(Icons.add_location_alt),
+              label: const Text('Bulunduğum yere işaret koy', style: TextStyle(fontSize: 17)),
+              onPressed: _konum == null
+                  ? null
+                  : () {
+                      Navigator.pop(c);
+                      _isaretDiyalogu(LatLng(_konum!.latitude, _konum!.longitude));
+                    },
+            ),
+            if (_kaydedici.kayitta && _kaydedici.iz.length >= 2) ...[
+              const SizedBox(height: 8),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 56), backgroundColor: Colors.green.shade700),
+                icon: const Icon(Icons.u_turn_left),
+                label: const Text('Kaydın başladığı yere geri dön', style: TextStyle(fontSize: 17)),
+                onPressed: () {
+                  Navigator.pop(c);
+                  final rota = _kaydedici.iz.reversed.toList();
+                  _gezgin.hedefle(rota.last, 'Başlangıç noktası', rota: rota);
+                  _konumumaGit();
+                },
+              ),
+            ],
+            const SizedBox(height: 4),
+            const Text('İpucu: haritada bir yere uzun basarak da işaret koyabilirsin.', style: TextStyle(color: Colors.white54)),
+            if (_gezgin.isaretler.isNotEmpty) ...[
+              const Divider(height: 24),
+              const Text('İşaretlerim', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 300),
+                child: ListView(shrinkWrap: true, children: [
+                  for (final i in _gezgin.isaretler)
+                    ListTile(
+                      leading: Icon(isaretIkon(i.tur)),
+                      title: Text(i.ad),
+                      subtitle: _konum == null
+                          ? null
+                          : Text(mesafeYazi(Geolocator.distanceBetween(
+                              _konum!.latitude, _konum!.longitude, i.konum.latitude, i.konum.longitude))),
+                      trailing: const Icon(Icons.navigation),
+                      onTap: () {
+                        Navigator.pop(c);
+                        _gezgin.hedefle(i.konum, i.ad);
+                        _konumumaGit();
+                      },
+                    ),
+                ]),
+              ),
+            ],
+          ]),
+        ),
+      ),
+    );
+  }
+
   Widget _yuvarlak(IconData ikon, String ipucu, VoidCallback basinca, {Color? renk}) {
     return IconButton.filled(
       style: IconButton.styleFrom(
@@ -214,6 +415,7 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
   void dispose() {
     _depo.removeListener(_yenile);
     _kaydedici.removeListener(_yenile);
+    _gezgin.removeListener(_yenile);
     _saat?.cancel();
     _konumAbone?.cancel();
     _pusulaAbone?.cancel();
@@ -275,6 +477,7 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
               initialZoom: 6,
               interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
               onMapReady: () => _haritaHazir = true,
+              onLongPress: (_, yer) => _isaretDiyalogu(yer),
               onPositionChanged: (camera, hasGesture) {
                 if (hasGesture && _takip) setState(() => _takip = false);
               },
@@ -285,6 +488,41 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
                 PolylineLayer(polylines: [
                   Polyline(points: List.of(_kaydedici.iz), color: kTuruncu, strokeWidth: 6, borderColor: Colors.black54, borderStrokeWidth: 2),
                 ]),
+              if (_gezgin.takip.length >= 2)
+                PolylineLayer(polylines: [
+                  Polyline(points: _gezgin.takip, color: Colors.greenAccent, strokeWidth: 6, borderColor: Colors.black54, borderStrokeWidth: 2),
+                ]),
+              if (_gezgin.hedef != null && nokta != null)
+                PolylineLayer(polylines: [
+                  Polyline(
+                    points: [nokta, _gezgin.hedef!],
+                    color: Colors.greenAccent,
+                    strokeWidth: 3,
+                    pattern: StrokePattern.dashed(segments: const [12, 10]),
+                  ),
+                ]),
+              MarkerLayer(markers: [
+                for (final i in _gezgin.isaretler)
+                  Marker(
+                    point: i.konum,
+                    width: 44,
+                    height: 44,
+                    child: GestureDetector(
+                      onTap: () => _isaretSecildi(i),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: _gezgin.hedef == i.konum ? Colors.green.shade700 : const Color(0xFF8E44AD),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 2),
+                        ),
+                        child: Icon(isaretIkon(i.tur), color: Colors.white, size: 24),
+                      ),
+                    ),
+                  ),
+                if (_gezgin.hedef != null && !_gezgin.isaretler.any((i) => i.konum == _gezgin.hedef))
+                  Marker(point: _gezgin.hedef!, width: 44, height: 44, alignment: Alignment.topCenter,
+                      child: const Icon(Icons.flag, color: Colors.greenAccent, size: 40)),
+              ]),
               if (nokta != null && p != null)
                 CircleLayer(circles: [
                   CircleMarker(
@@ -348,6 +586,14 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
                     const SizedBox(height: 8),
                     DurumBandi(metin: _durum!),
                   ],
+                  if (_gezgin.hedef != null) ...[
+                    const SizedBox(height: 8),
+                    HedefKarti(gezgin: _gezgin, bakis: _yon, kapat: _gezgin.birak),
+                  ],
+                  if (p != null && _mod != Mod.sehir) ...[
+                    const SizedBox(height: 8),
+                    Align(alignment: Alignment.centerLeft, child: GunesCipi(lat: p.latitude, lon: p.longitude)),
+                  ],
                 ],
               ),
             ),
@@ -360,8 +606,19 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Row(children: [
                   _yuvarlak(Icons.history, 'Geçmiş', () => Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => GecmisSayfasi(kaydedici: _kaydedici, depo: _depo)),
+                        MaterialPageRoute(
+                          builder: (_) => GecmisSayfasi(
+                            kaydedici: _kaydedici,
+                            depo: _depo,
+                            onTakip: (rota, ad) {
+                              _gezgin.hedefle(rota.last, ad, rota: rota);
+                              _konumumaGit();
+                            },
+                          ),
+                        ),
                       )),
+                  const SizedBox(width: 10),
+                  _yuvarlak(Icons.add_location_alt, 'Yerler ve geri dönüş', _yerMenusu),
                   const Spacer(),
                   KayitDugmesi(kayitta: _kaydedici.kayitta, basinca: _kayitDugmesi),
                   const Spacer(),
@@ -369,7 +626,7 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
                       renk: _takip ? kMavi : null),
                 ]),
               ),
-              BilgiPaneli(konum: p, mod: _mod, yon: _yon, kaydedici: _kaydedici),
+              BilgiPaneli(konum: p, mod: _mod, yon: _yon, kaydedici: _kaydedici, onSms: _smsGonder),
             ]),
           ),
         ],
@@ -437,9 +694,10 @@ class DurumBandi extends StatelessWidget {
 
 /// Hız, yükseklik, doğruluk ve koordinatlar - bir bakışta okunacak büyüklükte.
 class BilgiPaneli extends StatelessWidget {
-  const BilgiPaneli({super.key, required this.konum, required this.mod, required this.yon, required this.kaydedici});
+  const BilgiPaneli({super.key, required this.konum, required this.mod, required this.yon, required this.kaydedici, required this.onSms});
   final Position? konum;
   final Kaydedici kaydedici;
+  final VoidCallback onSms;
   final Mod mod;
   final double? yon;
 
@@ -477,7 +735,8 @@ class BilgiPaneli extends StatelessWidget {
             Deger(etiket: 'DOĞRULUK', deger: p == null ? '—' : p.accuracy.toStringAsFixed(0), birim: 'm'),
           ]),
           const Divider(height: 18, color: Color(0xFF2A2E33)),
-          InkWell(
+          Row(children: [
+            Expanded(child: InkWell(
             onTap: p == null
                 ? null
                 : () {
@@ -493,7 +752,14 @@ class BilgiPaneli extends StatelessWidget {
                 const Icon(Icons.copy, size: 16, color: Colors.white54),
               ]),
             ),
-          ),
+          )),
+            const SizedBox(width: 8),
+            FilledButton.tonalIcon(
+              onPressed: p == null ? null : onSms,
+              icon: const Icon(Icons.sms),
+              label: const Text('Konum SMS'),
+            ),
+          ]),
         ]),
       ),
     );

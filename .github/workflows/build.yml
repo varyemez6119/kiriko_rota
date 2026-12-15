@@ -42,6 +42,8 @@ jobs:
           files: KirikoRota.apk
 
   ios:
+    # Şimdilik yalnızca Android: iOS elle tetiklenince (Actions > Run workflow) derlenir
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5

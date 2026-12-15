@@ -12,7 +12,20 @@ if [ -f android/app/src/main/AndroidManifest.xml ]; then
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>\
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>\
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\
-    <uses-permission android:name="android.permission.WAKE_LOCK"/>#' "$M"
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>\
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>#' "$M"
+    NIYET='        <intent><action android:name="android.intent.action.SENDTO"/><data android:scheme="smsto"/></intent>\
+        <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="sms"/></intent>\
+        <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent>'
+    if grep -q "</queries>" "$M"; then
+      sed -i.bak "0,/<\/queries>/s##$NIYET\\
+    </queries>#" "$M"
+    else
+      sed -i.bak "s#</manifest>#    <queries>\\
+$NIYET\\
+    </queries>\\
+</manifest>#" "$M"
+    fi
   fi
   sed -i.bak 's#android:label="[^"]*"#android:label="Kiriko Rota"#' "$M"
   rm -f "$M.bak"
