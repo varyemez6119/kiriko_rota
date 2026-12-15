@@ -53,3 +53,25 @@ jobs:
         with:
           name: KirikoRota-ios
           path: KirikoRota.ipa
+
+  release:
+    needs: [android, ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+      - name: Dosyaları adlandır
+        run: |
+          cp out/KirikoRota-android/app-release.apk KirikoRota.apk
+          cp out/KirikoRota-ios/KirikoRota.ipa KirikoRota.ipa
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.${{ github.run_number }}
+          name: Kiriko Rota v0.1.${{ github.run_number }}
+          make_latest: true
+          files: |
+            KirikoRota.apk
+            KirikoRota.ipa

@@ -13,3 +13,7 @@ Ormanda, denizde ve şehirde konumu, rotayı ve geçmiş gezileri gösteren iOS 
 - **KirikoRota-ios** → `KirikoRota.ipa`, imzasızdır; PlumeImpactor ile Apple ID'nle imzalanıp iPhone'a kurulur
 
 `android/` ve `ios/` klasörleri derlemede `flutter create` ile üretilir, izinleri `tool/platform_setup.sh` ekler.
+
+## Her zaman son sürüm (giriş gerekmez)
+- Android: https://github.com/varyemez6119/kiriko_rota/releases/latest/download/KirikoRota.apk
+- iOS: https://github.com/varyemez6119/kiriko_rota/releases/latest/download/KirikoRota.ipa
