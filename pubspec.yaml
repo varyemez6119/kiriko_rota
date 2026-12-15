@@ -1,7 +1,7 @@
 name: kiriko_rota
 description: Kiriko Rota - ormanda, denizde ve sehirde konum ve rota.
 publish_to: none
-version: 0.2.0+2
+version: 0.3.0+3
 
 environment:
   sdk: ">=3.5.0 <4.0.0"
@@ -17,9 +17,21 @@ dependencies:
   vector_map_tiles_pmtiles: ^1.5.2
   path_provider: ^2.1.0
   http: ^1.2.0
+  sqflite: ^2.4.0
+  path: ^1.9.0
+  share_plus: ^11.0.0
 
 dev_dependencies:
   flutter_lints: ^5.0.0
+  flutter_launcher_icons: ^0.14.0
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: assets/ikon.png
+  remove_alpha_ios: true
+  adaptive_icon_background: "#161A1E"
+  adaptive_icon_foreground: assets/ikon_on.png
 
 flutter:
   uses-material-design: true

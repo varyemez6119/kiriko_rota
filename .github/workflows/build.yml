@@ -25,6 +25,8 @@ jobs:
         run: |
           flutter create --platforms=android --org com.kiriko --project-name kiriko_rota .
           bash tool/platform_setup.sh
+          flutter pub get
+          dart run flutter_launcher_icons
       - run: flutter pub get
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
@@ -51,6 +53,8 @@ jobs:
         run: |
           flutter create --platforms=ios --org com.kiriko --project-name kiriko_rota .
           bash tool/platform_setup.sh
+          flutter pub get
+          dart run flutter_launcher_icons
       - run: flutter pub get
       - name: İmzasız derle
         run: flutter build ios --release --no-codesign
@@ -87,6 +91,8 @@ jobs:
         run: |
           flutter create --platforms=android --org com.kiriko --project-name kiriko_rota .
           bash tool/platform_setup.sh
+          flutter pub get
+          dart run flutter_launcher_icons
       - run: flutter pub get
       - run: flutter build apk --debug
       - name: Harita paketini indir

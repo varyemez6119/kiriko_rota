@@ -1,5 +1,6 @@
-// Kiriko Rota - Aşama 1-2: harita, canlı konum, yön konisi, mod seçimi, çevrimdışı harita.
+// Kiriko Rota - Aşama 1-3: harita, canlı konum, modlar, çevrimdışı harita, rota kaydı ve geçmiş.
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -11,7 +12,9 @@ import 'package:latlong2/latlong.dart' hide Path;
 import 'package:vector_map_tiles/vector_map_tiles.dart';
 import 'package:vector_map_tiles_pmtiles/vector_map_tiles_pmtiles.dart';
 
+import 'gecmis.dart';
 import 'haritalar.dart';
+import 'kayit.dart';
 
 void main() => runApp(const KirikoRotaApp());
 
@@ -72,6 +75,8 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
   String? _durum; // izin / GPS uyarısı
   Mod _mod = Mod.orman;
   final _depo = HaritaDeposu();
+  final _kaydedici = Kaydedici();
+  Timer? _saat;
 
   @override
   void initState() {
@@ -79,6 +84,8 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
     _baslat();
     _depo.addListener(_yenile);
     _depo.baslat();
+    _kaydedici.addListener(_yenile);
+    _kaydedici.ac();
     _pusulaAbone = FlutterCompass.events?.listen((e) {
       if (e.heading != null) setState(() => _yon = e.heading);
     });
@@ -98,18 +105,105 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
       return;
     }
     setState(() => _durum = 'Uydular aranıyor…');
-    _konumAbone = Geolocator.getPositionStream(
-      locationSettings: const LocationSettings(accuracy: LocationAccuracy.best, distanceFilter: 0),
-    ).listen((p) {
-      setState(() {
-        _konum = p;
-        _durum = null;
-      });
-      if (_takip && _haritaHazir) {
-        final zoom = _harita.camera.zoom < 14 ? 16.0 : _harita.camera.zoom;
-        _harita.move(LatLng(p.latitude, p.longitude), zoom);
+    _akisiBaslat();
+  }
+
+  /// Kayıt sırasında konum ekran kapalıyken de gelsin diye platform ayarları değişir.
+  LocationSettings _ayarlar() {
+    final kayit = _kaydedici.kayitta;
+    if (Platform.isAndroid) {
+      return AndroidSettings(
+        accuracy: LocationAccuracy.best,
+        distanceFilter: 0,
+        intervalDuration: const Duration(seconds: 1),
+        foregroundNotificationConfig: kayit
+            ? const ForegroundNotificationConfig(
+                notificationTitle: 'Kiriko Rota kaydediyor',
+                notificationText: 'Rotan ekran kapalıyken de kaydediliyor.',
+                enableWakeLock: true,
+                setOngoing: true,
+              )
+            : null,
+      );
+    }
+    if (Platform.isIOS) {
+      return AppleSettings(
+        accuracy: LocationAccuracy.best,
+        distanceFilter: 0,
+        activityType: ActivityType.otherNavigation,
+        pauseLocationUpdatesAutomatically: false,
+        allowBackgroundLocationUpdates: kayit,
+        showBackgroundLocationIndicator: kayit,
+      );
+    }
+    return const LocationSettings(accuracy: LocationAccuracy.best, distanceFilter: 0);
+  }
+
+  void _akisiBaslat() {
+    _konumAbone?.cancel();
+    _konumAbone = Geolocator.getPositionStream(locationSettings: _ayarlar()).listen(
+      _konumGeldi,
+      onError: (_) => setState(() => _durum = 'Konum alınamadı.'),
+    );
+  }
+
+  void _konumGeldi(Position p) {
+    _kaydedici.nokta(p);
+    setState(() {
+      _konum = p;
+      _durum = null;
+    });
+    if (_takip && _haritaHazir) {
+      final zoom = _harita.camera.zoom < 14 ? 16.0 : _harita.camera.zoom;
+      _harita.move(LatLng(p.latitude, p.longitude), zoom);
+    }
+  }
+
+  Future<void> _kayitDugmesi() async {
+    if (!_kaydedici.kayitta) {
+      await _kaydedici.baslat(_mod.name);
+      _akisiBaslat();
+      _saat = Timer.periodic(const Duration(seconds: 1), (_) => _yenile());
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Kayıt başladı. Telefonu cebine koyabilirsin.')));
       }
-    }, onError: (_) => setState(() => _durum = 'Konum alınamadı.'));
+      return;
+    }
+    final evet = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Kayıt bitirilsin mi?'),
+        content: Text('${mesafeYazi(_kaydedici.mesafe, deniz: _mod == Mod.deniz)} · ${sureYazi(_kaydedici.gecen)}'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Devam et')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Bitir ve kaydet')),
+        ],
+      ),
+    );
+    if (evet != true) return;
+    _saat?.cancel();
+    final id = await _kaydedici.bitir();
+    _akisiBaslat();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(id == null ? 'Kayıt çok kısaydı (20 m altı), kaydedilmedi.' : 'Gezi kaydedildi. Geçmiş\'ten bakabilirsin.'),
+      ));
+    }
+  }
+
+  Widget _yuvarlak(IconData ikon, String ipucu, VoidCallback basinca, {Color? renk}) {
+    return IconButton.filled(
+      style: IconButton.styleFrom(
+        minimumSize: const Size(60, 60),
+        backgroundColor: renk ?? const Color(0xF0101214),
+        foregroundColor: Colors.white,
+        side: const BorderSide(color: Color(0xFF2A2E33)),
+      ),
+      tooltip: ipucu,
+      iconSize: 30,
+      icon: Icon(ikon),
+      onPressed: basinca,
+    );
   }
 
   void _yenile() {
@@ -119,6 +213,8 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
   @override
   void dispose() {
     _depo.removeListener(_yenile);
+    _kaydedici.removeListener(_yenile);
+    _saat?.cancel();
     _konumAbone?.cancel();
     _pusulaAbone?.cancel();
     super.dispose();
@@ -185,6 +281,10 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
             ),
             children: [
               ..._katmanlar(),
+              if (_kaydedici.iz.length >= 2)
+                PolylineLayer(polylines: [
+                  Polyline(points: List.of(_kaydedici.iz), color: kTuruncu, strokeWidth: 6, borderColor: Colors.black54, borderStrokeWidth: 2),
+                ]),
               if (nokta != null && p != null)
                 CircleLayer(circles: [
                   CircleMarker(
@@ -254,19 +354,24 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
           // Alt: büyük değerler
           Align(
             alignment: Alignment.bottomCenter,
-            child: BilgiPaneli(konum: p, mod: _mod, yon: _yon),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(children: [
+                  _yuvarlak(Icons.history, 'Geçmiş', () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => GecmisSayfasi(kaydedici: _kaydedici, depo: _depo)),
+                      )),
+                  const Spacer(),
+                  KayitDugmesi(kayitta: _kaydedici.kayitta, basinca: _kayitDugmesi),
+                  const Spacer(),
+                  _yuvarlak(_takip ? Icons.my_location : Icons.location_searching, 'Konumuma git', _konumumaGit,
+                      renk: _takip ? kMavi : null),
+                ]),
+              ),
+              BilgiPaneli(konum: p, mod: _mod, yon: _yon, kaydedici: _kaydedici),
+            ]),
           ),
         ],
-      ),
-      floatingActionButton: Padding(
-        padding: const EdgeInsets.only(bottom: 170),
-        child: FloatingActionButton.large(
-          backgroundColor: _takip ? kMavi : const Color(0xFF2A2E33),
-          foregroundColor: Colors.white,
-          onPressed: _konumumaGit,
-          tooltip: 'Konumuma git',
-          child: Icon(_takip ? Icons.my_location : Icons.location_searching, size: 36),
-        ),
       ),
     );
   }
@@ -331,8 +436,9 @@ class DurumBandi extends StatelessWidget {
 
 /// Hız, yükseklik, doğruluk ve koordinatlar - bir bakışta okunacak büyüklükte.
 class BilgiPaneli extends StatelessWidget {
-  const BilgiPaneli({super.key, required this.konum, required this.mod, required this.yon});
+  const BilgiPaneli({super.key, required this.konum, required this.mod, required this.yon, required this.kaydedici});
   final Position? konum;
+  final Kaydedici kaydedici;
   final Mod mod;
   final double? yon;
 
@@ -355,6 +461,14 @@ class BilgiPaneli extends StatelessWidget {
           border: Border.all(color: const Color(0xFF2A2E33)),
         ),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (kaydedici.kayitta)
+            Row(children: [
+              Deger(etiket: 'HIZ', deger: p == null ? '—' : hiz.toStringAsFixed(deniz ? 1 : 0), birim: deniz ? 'knot' : 'km/s'),
+              Deger(etiket: 'MESAFE', deger: mesafeYazi(kaydedici.mesafe, deniz: deniz).split(' ').first, birim: mesafeYazi(kaydedici.mesafe, deniz: deniz).split(' ').last),
+              Deger(etiket: 'SÜRE', deger: sureYazi(kaydedici.gecen), birim: 'kayıtta', vurgu: true),
+              Deger(etiket: 'YÜKSEKLİK', deger: p == null ? '—' : p.altitude.toStringAsFixed(0), birim: 'm'),
+            ])
+          else
           Row(children: [
             Deger(etiket: 'HIZ', deger: p == null ? '—' : hiz.toStringAsFixed(deniz ? 1 : 0), birim: deniz ? 'knot' : 'km/s'),
             Deger(etiket: 'YÜKSEKLİK', deger: p == null ? '—' : p.altitude.toStringAsFixed(0), birim: 'm'),
@@ -392,8 +506,9 @@ class BilgiPaneli extends StatelessWidget {
 }
 
 class Deger extends StatelessWidget {
-  const Deger({super.key, required this.etiket, required this.deger, required this.birim});
+  const Deger({super.key, required this.etiket, required this.deger, required this.birim, this.vurgu = false});
   final String etiket, deger, birim;
+  final bool vurgu;
 
   @override
   Widget build(BuildContext context) {
@@ -402,8 +517,42 @@ class Deger extends StatelessWidget {
         Text(etiket, style: const TextStyle(fontSize: 11, letterSpacing: 1, color: Colors.white54)),
         const SizedBox(height: 2),
         Text(deger, style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()])),
-        Text(birim, style: const TextStyle(fontSize: 12, color: Colors.white70)),
+        Text(birim, style: TextStyle(fontSize: 12, color: vurgu ? kTuruncu : Colors.white70)),
       ]),
+    );
+  }
+}
+
+/// Büyük turuncu kayıt düğmesi: kayıtta kare (durdur) simgesi ve nabız halkası.
+class KayitDugmesi extends StatelessWidget {
+  const KayitDugmesi({super.key, required this.kayitta, required this.basinca});
+  final bool kayitta;
+  final VoidCallback basinca;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: kayitta ? 'Kaydı bitir' : 'Kaydı başlat',
+      child: GestureDetector(
+        onTap: basinca,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 250),
+          width: 80,
+          height: 80,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: kayitta ? const Color(0xFF101214) : kTuruncu,
+            border: Border.all(color: kTuruncu, width: 5),
+            boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 10, offset: Offset(0, 3))],
+          ),
+          child: Center(
+            child: kayitta
+                ? Container(width: 28, height: 28, decoration: BoxDecoration(color: kTuruncu, borderRadius: BorderRadius.circular(6)))
+                : const Icon(Icons.fiber_manual_record, color: Colors.white, size: 40),
+          ),
+        ),
+      ),
     );
   }
 }
