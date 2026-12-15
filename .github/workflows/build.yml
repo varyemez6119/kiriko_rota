@@ -1,0 +1,55 @@
+name: Derle (Android APK + iOS IPA)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Platform klasörlerini oluştur
+        run: |
+          flutter create --platforms=android --org com.kiriko --project-name kiriko_rota .
+          bash tool/platform_setup.sh
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KirikoRota-android
+          path: build/app/outputs/flutter-apk/app-release.apk
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Platform klasörlerini oluştur
+        run: |
+          flutter create --platforms=ios --org com.kiriko --project-name kiriko_rota .
+          bash tool/platform_setup.sh
+      - run: flutter pub get
+      - name: İmzasız derle
+        run: flutter build ios --release --no-codesign
+      - name: IPA paketle
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qr KirikoRota.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KirikoRota-ios
+          path: KirikoRota.ipa
