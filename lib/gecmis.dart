@@ -7,10 +7,10 @@ import 'package:latlong2/latlong.dart' hide Path;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:vector_map_tiles/vector_map_tiles.dart';
-import 'package:vector_map_tiles_pmtiles/vector_map_tiles_pmtiles.dart';
 
 import 'haritalar.dart';
 import 'kayit.dart';
+import 'tema.dart';
 
 const _aylar = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 const _gunler = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
@@ -202,7 +202,7 @@ class _GeziDetayState extends State<GeziDetay> {
     if (d.cevrimdisi) {
       return [
         for (final p in d.saglayicilar.values)
-          VectorTileLayer(theme: ProtomapsThemes.lightV4(), tileProviders: TileProviders({'protomaps': p})),
+          VectorTileLayer(theme: kirikoTemasi(), tileProviders: TileProviders({'protomaps': p})),
       ];
     }
     return [TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'com.kiriko.rota')];

@@ -19,14 +19,21 @@ adb exec-out screencap -p > ekran/1-internet.png
 
 # 2) Çevrimdışı paket: dosyayı uygulamanın klasörüne koy, yeniden aç
 adb shell am force-stop $PKG
-adb push turkiye-genel.pmtiles /data/local/tmp/turkiye-genel.pmtiles
+adb push turkiye-tam.pmtiles /data/local/tmp/turkiye-tam.pmtiles
 adb shell run-as $PKG mkdir -p app_flutter/haritalar
-adb shell run-as $PKG cp /data/local/tmp/turkiye-genel.pmtiles app_flutter/haritalar/turkiye-genel.pmtiles
+adb shell run-as $PKG cp /data/local/tmp/turkiye-tam.pmtiles app_flutter/haritalar/turkiye-tam.pmtiles
 adb shell am start -W -n $PKG/.MainActivity
 sleep 30
 adb emu geo fix 28.9784 41.0082
 sleep 10
 adb exec-out screencap -p > ekran/2-cevrimdisi.png
+
+# 3) Yatay ekran
+adb shell settings put system accelerometer_rotation 0
+adb shell settings put system user_rotation 1
+sleep 12
+adb exec-out screencap -p > ekran/3-yatay.png
+adb shell settings put system user_rotation 0
 
 { echo '--- etkin ekran'; adb shell dumpsys activity activities | grep -i resumed; echo '--- log'; adb logcat -d | grep -i -E 'flutter|AndroidRuntime|kiriko' | tail -300; } > ekran/log.txt 2>&1 || true
 ls -la ekran

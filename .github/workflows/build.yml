@@ -97,8 +97,15 @@ jobs:
           dart run flutter_launcher_icons
       - run: flutter pub get
       - run: flutter build apk --debug
-      - name: Harita paketini indir
-        run: curl -sL -o turkiye-genel.pmtiles https://github.com/${{ github.repository }}/releases/download/haritalar/turkiye-genel.pmtiles
+      - name: Test için küçük ayrıntılı harita kes (İstanbul tarihi yarımada, z15)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -R protomaps/go-pmtiles --pattern '*Linux_x86_64.tar.gz' -O pmtiles.tgz
+          tar xzf pmtiles.tgz pmtiles
+          for i in $(seq 0 10); do d=$(date -u -d "-$i day" +%Y%m%d); if curl -sfI "https://build.protomaps.com/$d.pmtiles" >/dev/null; then K=https://build.protomaps.com/$d.pmtiles; break; fi; done
+          ./pmtiles extract "$K" turkiye-tam.pmtiles --bbox=28.94,40.99,29.01,41.03 --maxzoom=15
+          ls -la turkiye-tam.pmtiles
       - name: KVM aç
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
