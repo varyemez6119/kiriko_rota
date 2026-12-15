@@ -1,4 +1,4 @@
-// Kiriko Rota - Aşama 1: harita, canlı konum, yön konisi, mod seçimi.
+// Kiriko Rota - Aşama 1-2: harita, canlı konum, yön konisi, mod seçimi, çevrimdışı harita.
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -8,6 +8,10 @@ import 'package:flutter_compass/flutter_compass.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart' hide Path;
+import 'package:vector_map_tiles/vector_map_tiles.dart';
+import 'package:vector_map_tiles_pmtiles/vector_map_tiles_pmtiles.dart';
+
+import 'haritalar.dart';
 
 void main() => runApp(const KirikoRotaApp());
 
@@ -67,11 +71,14 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
   bool _haritaHazir = false;
   String? _durum; // izin / GPS uyarısı
   Mod _mod = Mod.orman;
+  final _depo = HaritaDeposu();
 
   @override
   void initState() {
     super.initState();
     _baslat();
+    _depo.addListener(_yenile);
+    _depo.baslat();
     _pusulaAbone = FlutterCompass.events?.listen((e) {
       if (e.heading != null) setState(() => _yon = e.heading);
     });
@@ -105,8 +112,13 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
     }, onError: (_) => setState(() => _durum = 'Konum alınamadı.'));
   }
 
+  void _yenile() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    _depo.removeListener(_yenile);
     _konumAbone?.cancel();
     _pusulaAbone?.cancel();
     super.dispose();
@@ -122,6 +134,20 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
 
   List<Widget> _katmanlar() {
     const ua = 'com.kiriko.rota';
+    if (_depo.cevrimdisi) {
+      // Telefondaki paketler: önce genel görünüm, üstüne ayrıntılı paketler
+      final idler = _depo.saglayicilar.keys.toList()..sort((a, b) => (a.contains('genel') ? 0 : 1).compareTo(b.contains('genel') ? 0 : 1));
+      return [
+        for (final id in idler)
+          VectorTileLayer(
+            key: ValueKey('pm-$id'),
+            theme: ProtomapsThemes.light(),
+            tileProviders: TileProviders({'protomaps': _depo.saglayicilar[id]!}),
+          ),
+        if (_mod == Mod.deniz)
+          TileLayer(urlTemplate: 'https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', userAgentPackageName: ua),
+      ];
+    }
     return switch (_mod) {
       // Topografik: eş yükselti eğrileri ve patikalar
       Mod.orman => [
@@ -176,6 +202,7 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
                 ]),
               RichAttributionWidget(attributions: [
                 TextSourceAttribution('OpenStreetMap katkıcıları'),
+                if (_depo.cevrimdisi) TextSourceAttribution('Protomaps'),
                 if (_mod == Mod.orman) TextSourceAttribution('OpenTopoMap (CC-BY-SA)'),
                 if (_mod == Mod.deniz) TextSourceAttribution('OpenSeaMap'),
               ]),
@@ -188,7 +215,8 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SegmentedButton<Mod>(
+                  Row(children: [
+                  Expanded(child: SegmentedButton<Mod>(
                     style: SegmentedButton.styleFrom(
                       backgroundColor: const Color(0xE6101214),
                       selectedBackgroundColor: kTuruncu,
@@ -200,7 +228,21 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
                     ],
                     selected: {_mod},
                     onSelectionChanged: (s) => setState(() => _mod = s.first),
+                  )),
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(56, 52),
+                      backgroundColor: _depo.cevrimdisi ? Colors.green.shade700 : const Color(0xE6101214),
+                      foregroundColor: Colors.white,
+                    ),
+                    tooltip: 'Çevrimdışı haritalar',
+                    icon: Icon(_depo.cevrimdisi ? Icons.offline_pin : Icons.layers),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => HaritalarSayfasi(depo: _depo)),
+                    ),
                   ),
+                  ]),
                   if (_durum != null) ...[
                     const SizedBox(height: 8),
                     DurumBandi(metin: _durum!),

@@ -1,0 +1,59 @@
+name: Harita paketleri (Protomaps)
+
+# haritalar/paketler.json değişince ya da elle tetiklenince her paketi
+# Protomaps günlük dünya haritasından keser ve "haritalar" sürümüne yükler.
+on:
+  push:
+    branches: [main]
+    paths: [haritalar/paketler.json, .github/workflows/haritalar.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  paketler:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: pmtiles aracını kur
+        run: |
+          url=$(curl -s https://api.github.com/repos/protomaps/go-pmtiles/releases/latest \
+            | jq -r '.assets[] | select(.name | test("Linux_x86_64")) | .browser_download_url')
+          curl -sL "$url" | tar xz pmtiles
+          ./pmtiles version
+      - name: En yeni Protomaps derlemesini bul
+        run: |
+          for i in $(seq 0 10); do
+            d=$(date -u -d "-$i day" +%Y%m%d)
+            if curl -sfI "https://build.protomaps.com/$d.pmtiles" > /dev/null; then
+              echo "KAYNAK=https://build.protomaps.com/$d.pmtiles" >> $GITHUB_ENV
+              echo "Kaynak: $d"; break
+            fi
+          done
+      - name: Paketleri kes
+        run: |
+          mkdir -p out
+          echo "[" > out/katalog.json
+          n=$(jq length haritalar/paketler.json)
+          for i in $(seq 0 $((n-1))); do
+            id=$(jq -r ".[$i].id" haritalar/paketler.json)
+            ad=$(jq -r ".[$i].ad" haritalar/paketler.json)
+            bbox=$(jq -r ".[$i].bbox" haritalar/paketler.json)
+            mz=$(jq -r ".[$i].maxzoom" haritalar/paketler.json)
+            ./pmtiles extract "$KAYNAK" "out/$id.pmtiles" --bbox="$bbox" --maxzoom="$mz" --download-threads=8
+            size=$(stat -c %s "out/$id.pmtiles")
+            [ $i -gt 0 ] && echo "," >> out/katalog.json
+            jq -n --arg id "$id" --arg ad "$ad" --argjson mz "$mz" --argjson size "$size" \
+              '{id:$id, ad:$ad, maxzoom:$mz, boyut:$size}' >> out/katalog.json
+          done
+          echo "]" >> out/katalog.json
+          cat out/katalog.json
+          ls -la out
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: haritalar
+          name: Harita paketleri
+          body: Kiriko Rota çevrimdışı harita paketleri (Protomaps / OpenStreetMap verisi, ODbL).
+          make_latest: false
+          files: out/*
