@@ -317,6 +317,7 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
                 children: [
                   Row(children: [
                   Expanded(child: SegmentedButton<Mod>(
+                    showSelectedIcon: false,
                     style: SegmentedButton.styleFrom(
                       backgroundColor: const Color(0xE6101214),
                       selectedBackgroundColor: kTuruncu,
@@ -324,7 +325,7 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
                       minimumSize: const Size(0, 52),
                     ),
                     segments: [
-                      for (final m in Mod.values) ButtonSegment(value: m, label: Text(m.ad), icon: Icon(m.ikon)),
+                      for (final m in Mod.values) ButtonSegment(value: m, label: Text(m.ad, maxLines: 1, softWrap: false), icon: Icon(m.ikon, size: 18)),
                     ],
                     selected: {_mod},
                     onSelectionChanged: (s) => setState(() => _mod = s.first),
