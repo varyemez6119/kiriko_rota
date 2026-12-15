@@ -58,7 +58,8 @@ class HaritaDeposu extends ChangeNotifier {
       final id = f.uri.pathSegments.last.replaceAll('.pmtiles', '');
       await _yukle(id, f.path);
     }
-    cevrimdisi = saglayicilar.isNotEmpty;
+    // Varsayılan internet haritası; çevrimdışı paket yalnızca kullanıcı açarsa kullanılır.
+    cevrimdisi = false;
     notifyListeners();
   }
 
@@ -72,6 +73,19 @@ class HaritaDeposu extends ChangeNotifier {
   }
 
   bool indirildi(String id) => saglayicilar.containsKey(id);
+
+  /// Telefondaki dosyanın boyutu (yoksa 0). Kataloğa göre eksikse yeniden indirilmeli.
+  int yerelBoyut(String id) {
+    final f = File('${_klasor.path}/$id.pmtiles');
+    if (f.existsSync()) return f.lengthSync();
+    final y = File('${_klasor.path}/$id.part');
+    return y.existsSync() ? y.lengthSync() : 0;
+  }
+
+  bool eksik(HaritaPaketi p) {
+    final b = yerelBoyut(p.id);
+    return b > 0 && b < p.boyut;
+  }
 
   Future<void> katalogGetir() async {
     katalogYukleniyor = true;
@@ -89,35 +103,62 @@ class HaritaDeposu extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Paketi indirir. Bağlantı koparsa kaldığı yerden devam eder; boyut tutmazsa kaydetmez.
   Future<void> indir(HaritaPaketi p) async {
     if (indiriliyor.containsKey(p.id)) return;
     indiriliyor[p.id] = 0;
+    katalogHata = null;
     notifyListeners();
+    final hedef = File('${_klasor.path}/${p.id}.pmtiles');
     final gecici = File('${_klasor.path}/${p.id}.part');
+    // Eski sürümün eksik kaydettiği dosya: kaldığı yerden devam etmek için .part'a çevir
+    if (hedef.existsSync() && hedef.lengthSync() < p.boyut) {
+      saglayicilar.remove(p.id);
+      if (gecici.existsSync()) gecici.deleteSync();
+      hedef.renameSync(gecici.path);
+    }
     final client = http.Client();
     try {
-      final yanit = await client.send(http.Request('GET', Uri.parse(p.url)));
-      if (yanit.statusCode != 200) throw 'HTTP ${yanit.statusCode}';
-      final toplam = yanit.contentLength ?? p.boyut;
-      var gelen = 0;
-      final yaz = gecici.openWrite();
-      await for (final parca in yanit.stream) {
-        yaz.add(parca);
-        gelen += parca.length;
-        final oran = toplam > 0 ? gelen / toplam : 0.0;
-        if ((oran - (indiriliyor[p.id] ?? 0)) > 0.005) {
-          indiriliyor[p.id] = oran;
-          notifyListeners();
+      for (var deneme = 0; deneme < 20; deneme++) {
+        final var_ = gecici.existsSync() ? gecici.lengthSync() : 0;
+        if (var_ >= p.boyut) break;
+        try {
+          final istek = http.Request('GET', Uri.parse(p.url));
+          if (var_ > 0) istek.headers['Range'] = 'bytes=$var_-';
+          final yanit = await client.send(istek);
+          if (yanit.statusCode != 200 && yanit.statusCode != 206) throw 'HTTP ${yanit.statusCode}';
+          // Sunucu kaldığı yerden vermediyse baştan yaz
+          final devam = yanit.statusCode == 206 && var_ > 0;
+          final yaz = gecici.openWrite(mode: devam ? FileMode.append : FileMode.write);
+          var gelen = devam ? var_ : 0;
+          try {
+            await for (final parca in yanit.stream.timeout(const Duration(seconds: 30))) {
+              yaz.add(parca);
+              gelen += parca.length;
+              final oran = gelen / p.boyut;
+              if ((oran - (indiriliyor[p.id] ?? 0)) > 0.003) {
+                indiriliyor[p.id] = oran;
+                notifyListeners();
+              }
+            }
+          } finally {
+            await yaz.flush();
+            await yaz.close();
+          }
+        } catch (_) {
+          // Bağlantı koptu: biraz bekle, kaldığı yerden tekrar dene
+          await Future.delayed(Duration(seconds: 2 + deneme * 2));
         }
       }
-      await yaz.close();
-      final hedef = '${_klasor.path}/${p.id}.pmtiles';
-      await gecici.rename(hedef);
-      await _yukle(p.id, hedef);
-      cevrimdisi = true;
+      final son = gecici.existsSync() ? gecici.lengthSync() : 0;
+      if (son != p.boyut) {
+        throw 'dosya eksik indi (${boyutYazi(son)} / ${boyutYazi(p.boyut)}). Tekrar İndir\'e basınca kaldığı yerden devam eder';
+      }
+      if (hedef.existsSync()) hedef.deleteSync();
+      await gecici.rename(hedef.path);
+      await _yukle(p.id, hedef.path);
     } catch (e) {
-      if (gecici.existsSync()) gecici.deleteSync();
-      katalogHata = '${p.ad} indirilemedi ($e).';
+      katalogHata = '${p.ad}: $e';
     } finally {
       client.close();
       indiriliyor.remove(p.id);
@@ -127,8 +168,10 @@ class HaritaDeposu extends ChangeNotifier {
 
   Future<void> sil(String id) async {
     saglayicilar.remove(id);
-    final f = File('${_klasor.path}/$id.pmtiles');
-    if (f.existsSync()) await f.delete();
+    for (final uzanti in ['pmtiles', 'part']) {
+      final f = File('${_klasor.path}/$id.$uzanti');
+      if (f.existsSync()) await f.delete();
+    }
     if (saglayicilar.isEmpty) cevrimdisi = false;
     notifyListeners();
   }
@@ -202,7 +245,8 @@ class _PaketKarti extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ilerleme = depo.indiriliyor[paket.id];
-    final var_ = depo.indirildi(paket.id);
+    final eksik = depo.eksik(paket);
+    final var_ = depo.indirildi(paket.id) && !eksik;
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: Padding(
@@ -216,6 +260,9 @@ class _PaketKarti extends StatelessWidget {
                 Text(paket.ad, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
                 Text('${boyutYazi(paket.boyut)} · ${paket.maxzoom >= 14 ? 'sokak ayrıntısı' : 'genel görünüm'}',
                     style: const TextStyle(color: Colors.white70)),
+                if (eksik)
+                  Text('Eksik inmiş (${boyutYazi(depo.yerelBoyut(paket.id))}). Devam et\'e bas.',
+                      style: const TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.w600)),
               ]),
             ),
             if (ilerleme == null)
@@ -228,7 +275,7 @@ class _PaketKarti extends StatelessWidget {
                   : FilledButton.icon(
                       onPressed: () => depo.indir(paket),
                       icon: const Icon(Icons.download),
-                      label: const Text('İndir'),
+                      label: Text(eksik ? 'Devam et' : 'İndir'),
                     ),
           ]),
           if (ilerleme != null) ...[
