@@ -19,7 +19,7 @@ if [ -f android/app/src/main/AndroidManifest.xml ]; then
   echo "Android manifest hazır"
 fi
 
-if [ -f ios/Runner/Info.plist ]; then
+if [ -f ios/Runner/Info.plist ] && [ -x /usr/libexec/PlistBuddy ]; then
   P=ios/Runner/Info.plist
   PB=/usr/libexec/PlistBuddy
   $PB -c "Delete :NSLocationWhenInUseUsageDescription" "$P" 2>/dev/null || true
